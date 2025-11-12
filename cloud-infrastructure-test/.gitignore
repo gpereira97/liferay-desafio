@@ -1,0 +1,17 @@
+node_modules
+*.js
+*.js.map
+dist
+build
+.env
+.env.*
+*.log
+coverage
+.DS_Store
+.idea
+.vscode
+kubeconfig*.yaml
+*.tfstate
+*.tfstate.*
+.terraform/
+terraform.tfvars

@@ -1,0 +1,49 @@
+# Multi-stage build for production
+FROM node:18-alpine AS builder
+
+RUN apk add --no-cache python3 make g++
+
+WORKDIR /build
+
+COPY package.json yarn.lock ./
+RUN yarn install --frozen-lockfile --network-timeout 100000
+
+COPY tsconfig.json ./
+COPY src ./src
+
+#RUN yarn start
+#RUN yarn typeorm migration:run
+RUN yarn install --production --frozen-lockfile && yarn cache clean
+
+
+# Production image
+FROM node:18-alpine
+
+LABEL maintainer="gabrielpereira762@gmail.com"
+LABEL version="1.0.0"
+
+RUN apk add --no-cache dumb-init
+
+RUN addgroup -g 1001 -S appuser && \
+    adduser -u 1001 -S appuser -G appuser
+
+WORKDIR /app
+
+COPY --from=builder --chown=appuser:appuser /build/node_modules ./node_modules
+COPY --from=builder --chown=appuser:appuser /build/src ./src
+COPY --chown=appuser:appuser package.json ./
+
+ENV NODE_ENV=production \
+    PORT=3000 \
+    TYPEORM_SYNCHRONIZE=false
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+    CMD node -e "require('http').get('http://localhost:3000/health/live', (r) => r.statusCode === 200 ? process.exit(0) : process.exit(1))"
+
+USER appuser
+
+EXPOSE 3000
+
+ENTRYPOINT ["dumb-init", "--"]
+
+CMD ["node", "src/index.js"]

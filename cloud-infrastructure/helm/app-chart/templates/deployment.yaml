@@ -1,0 +1,91 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "life-app.fullname" . }}
+  labels:
+    app: life-app
+spec:
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      app: life-app
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 25%
+  template:
+    metadata:
+      labels:
+        app: life-app
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "3000"
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1001
+        fsGroup: 1001
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                labelSelector:
+                  matchExpressions:
+                    - key: app
+                      operator: In
+                      values:
+                        - life-app
+                topologyKey: topology.kubernetes.io/zone
+
+      initContainers:
+        - name: connection-db
+          image: busybox:1.35
+          command:
+            - sh
+            - -c
+            - |
+              echo "Aguardando MySQL..."
+              until nc -zv {{ include "life-app.fullname" . }}-mysql 3306; do
+                echo "MySQL não disponível ainda..."
+                sleep 5
+              done
+              echo "MySQL pronto!"
+      containers:
+        - name: life-app
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - containerPort: 3000
+          env:
+            - name: TYPEORM_HOST
+              value: {{ include "life-app.fullname" . }}-mysql
+            - name: TYPEORM_DATABASE
+              value: {{ .Values.mysql.database }}
+            - name: TYPEORM_USERNAME
+              value: {{ .Values.mysql.username }}
+            - name: TYPEORM_PASSWORD
+              value: {{ .Values.mysql.password }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1001
+            capabilities:
+              drop:
+                - ALL
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 3000
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
